@@ -1,12 +1,13 @@
 // main.ts — "THE WORLD TODAY": the world's news of Friday 4 December 2026
 // summed up in one 1024x1024 image (make.fun bounty news-image-20261204).
 //
-// A classic editorial world briefing: masthead, a hand-drawn vector world
-// map with numbered pins, two hero stories, region-grouped briefs and a
-// numbers-of-the-day strip. Everything is drawn with the hand-built vector
-// glyph engine in ./font.ts — no system fonts, no image assets, no network.
-// The program is deterministic: two runs write byte-identical PNGs to
-// /output/entry.png (and to ./entry.png when run locally).
+// V2 — the dense broadsheet architecture: 34 stories. Three illustrated
+// hero cards, eight illustrated secondary cards, a day timeline, a
+// region-count bar, a small pinned world map, a 23-item "ALSO ON FRIDAY"
+// one-liner block, a DATE CHECK box and a methodology footer. Everything
+// is drawn with the hand-built vector glyph engine in ./font.ts — no
+// system fonts, no image assets, no network. Deterministic: two runs
+// write byte-identical PNGs to /output/entry.png (and ./entry.png).
 
 import { mkdirSync } from "node:fs";
 import {
@@ -18,21 +19,27 @@ import {
 const PAPER: RGB = [250, 248, 243];
 const INK: RGB = [22, 22, 28];
 const RED: RGB = [163, 38, 30];
+const NAVY: RGB = [30, 42, 68];
+const TEAL: RGB = [70, 102, 110];
+const OCHRE: RGB = [166, 124, 52];
+const BROWN: RGB = [122, 84, 50];
+const GRAY: RGB = [104, 106, 112];
 const LAND: RGB = [219, 211, 192];
 const COAST: RGB = [84, 80, 68];
 const OCEAN: RGB = [235, 238, 239];
 const MUTED: RGB = [104, 110, 128];
-const FAINT: RGB = [198, 200, 206];
+const FAINT: RGB = [203, 205, 211];
 const WHITE: RGB = [255, 255, 255];
+const GREEN: RGB = [43, 106, 62];       // badge: CONFIRMED
+const AMBER: RGB = [171, 110, 18];      // badge: REPORTED
+const BADGE_OFF: RGB = [33, 54, 102];   // badge: OFFICIAL
 
 const W = 1024;
-const M = 36;              // page margin
-const CW = W - 2 * M;      // content width (952)
-const COLW = 460;          // two-column width
-const COLR = M + CW - COLW; // right column x (528)
+const MX = 26;             // page margin
+const CW = W - 2 * MX;     // content width (972)
 
 // ------------------------------------------------------- drawing helpers
-// Anti-aliased filled disc (pin heads, dots).
+// Anti-aliased filled disc.
 function disc(cv: Canvas, cx: number, cy: number, r: number, color: RGB): void {
   const x0 = Math.floor(cx - r - 1), x1 = Math.ceil(cx + r + 1);
   const y0 = Math.floor(cy - r - 1), y1 = Math.ceil(cy + r + 1);
@@ -45,7 +52,7 @@ function disc(cv: Canvas, cx: number, cy: number, r: number, color: RGB): void {
   }
 }
 
-// Anti-aliased straight segment of the given width (coastlines, leaders).
+// Anti-aliased straight segment of the given width.
 function seg(
   cv: Canvas, x0: number, y0: number, x1: number, y1: number,
   wdt: number, color: RGB,
@@ -95,17 +102,36 @@ function polyFill(cv: Canvas, pts: Pt[], color: RGB): void {
   }
 }
 
-function polyStroke(cv: Canvas, pts: Pt[], wdt: number, color: RGB): void {
-  for (let i = 0; i < pts.length; i++) {
+function polyStroke(cv: Canvas, pts: Pt[], wdt: number, color: RGB, close = true): void {
+  const n = close ? pts.length : pts.length - 1;
+  for (let i = 0; i < n; i++) {
     const [x1, y1] = pts[i];
     const [x2, y2] = pts[(i + 1) % pts.length];
     seg(cv, x1, y1, x2, y2, wdt, color);
   }
 }
 
+// Points along an arc (for domes and half-discs), as a polygon through the
+// centre so polyFill gives a filled sector.
+function arcPts(cx: number, cy: number, r: number, a0: number, a1: number, steps = 20): Pt[] {
+  const pts: Pt[] = [[cx, cy]];
+  for (let i = 0; i <= steps; i++) {
+    const a = a0 + ((a1 - a0) * i) / steps;
+    pts.push([cx + r * Math.cos(a), cy + r * Math.sin(a)]);
+  }
+  return pts;
+}
+
+// Rectangle outline.
+function boxStroke(cv: Canvas, x: number, y: number, w: number, h: number, wdt: number, color: RGB): void {
+  cv.fillRect(x, y, w, wdt, color);
+  cv.fillRect(x, y + h - wdt, w, wdt, color);
+  cv.fillRect(x, y, wdt, h, color);
+  cv.fillRect(x + w - wdt, y, wdt, h, color);
+}
+
 // ---------------------------------------------------------- text helpers
-// Largest size <= `size` at which `text` fits `maxW` (never below `min`).
-function fitSize(font: Font, text: string, size: number, maxW: number, tracking = 0, min = 10): number {
+function fitSize(font: Font, text: string, size: number, maxW: number, tracking = 0, min = 9): number {
   let s = size;
   while (s > min && textWidth(font, text, s, tracking) > maxW) s -= 1;
   return s;
@@ -139,29 +165,340 @@ function wrap(font: Font, text: string, size: number, maxW: number, tracking = 0
   return lines;
 }
 
+// Largest size <= `size` at which `text` wraps to at most `maxLines` lines.
+function fitLines(font: Font, text: string, size: number, maxW: number, maxLines: number, min = 11): number {
+  let s = size;
+  while (s > min && wrap(font, text, s, maxW).length > maxLines) s -= 0.5;
+  return s;
+}
+
+// --------------------------------------------------------------- chips
+type BadgeKind = "CONFIRMED" | "REPORTED" | "OFFICIAL";
+const BADGE_BG: Record<BadgeKind, RGB> = { CONFIRMED: GREEN, REPORTED: AMBER, OFFICIAL: BADGE_OFF };
+
+// Small filled verification badge; returns its width. Height is 14.
+function badge(cv: Canvas, x: number, y: number, kind: BadgeKind): number {
+  const w = Math.ceil(textWidth(SANS, kind, 9, 0.5)) + 11;
+  cv.fillRect(x, y, w, 14, BADGE_BG[kind]);
+  centered(cv, SANS, kind, x + w / 2, y + 10.5, 9, WHITE, 0.5);
+  return w;
+}
+
+// Dark stat chip: big serif numeral + small sans label. Returns width.
+function statChip(cv: Canvas, xRight: number, y: number, numeral: string, label: string): number {
+  const nw = textWidth(SERIF, numeral, 16);
+  const lw = label ? textWidth(SANS, label, 9, 0.5) + 5 : 0;
+  const w = Math.ceil(nw + lw) + 16;
+  cv.fillRect(xRight - w, y, w, 24, INK);
+  let pen = xRight - w + 8;
+  drawText(cv, SERIF, numeral, pen, y + 17, 16, WHITE);
+  pen += nw;
+  if (label) drawText(cv, SANS, label, pen + 5, y + 16, 9, WHITE, 0.5);
+  return w;
+}
+
 // ------------------------------------------------------------- masthead
 function drawMasthead(cv: Canvas): void {
-  // Classic newspaper double rule across the top.
-  cv.fillRect(M, 30, CW, 6, INK);
-  cv.fillRect(M, 41, CW, 2, INK);
+  // Kicker band: the day in numbers, above the nameplate rule.
+  centered(
+    cv, SANS,
+    "THE WORLD IN ONE DAY — 34 STORIES — 6 REGIONS — 22 SOURCES",
+    W / 2, 15, 11, MUTED, 2,
+  );
+  // Classic newspaper double rule.
+  cv.fillRect(MX, 21, CW, 3, INK);
+  cv.fillRect(MX, 27, CW, 1, INK);
   // Nameplate.
-  const name = "THE WORLD TODAY";
-  const ns = fitSize(SERIF, name, 100, CW);
-  centered(cv, SERIF, name, W / 2, 124, ns, INK);
-  // Dateline strip: edition left, date centre, motto right, ruled both sides.
-  cv.fillRect(M, 142, CW, 2, INK);
-  drawText(cv, SANS, "LATE EDITION", M, 168, 15, INK, 1.5);
-  centered(cv, SANS, "FRIDAY, 4 DECEMBER 2026", W / 2, 168, 17, INK, 1);
-  rightAligned(cv, SANS, "ONE IMAGE — ALL THE NEWS", M + CW, 168, 15, INK, 1.5);
-  cv.fillRect(M, 178, CW, 2, INK);
+  centered(cv, SERIF, "THE WORLD TODAY", W / 2, 94, 88, INK, 3);
+  // Dateline strip.
+  cv.fillRect(MX, 104, CW, 1.5, INK);
+  drawText(cv, SANS, "LATE EDITION", MX, 118, 12.5, INK, 1.5);
+  centered(cv, SANS, "FRIDAY 4 DECEMBER 2026", W / 2, 118, 13.5, INK, 1);
+  rightAligned(cv, SANS, "ONE IMAGE — ALL THE NEWS", MX + CW, 118, 12.5, INK, 1.5);
+  cv.fillRect(MX, 126, CW, 1.5, INK);
+}
+
+// --------------------------------------------------------- region bar
+// Story counts by region; segments are proportional to the true counts
+// (EUROPE 7, ASIA 12, AMERICAS 10, MIDDLE EAST 3, AFRICA 1, WORLD 1 = 34).
+const REGIONS: { name: string; n: number; color: RGB }[] = [
+  { name: "EUROPE", n: 7, color: TEAL },
+  { name: "ASIA", n: 12, color: RED },
+  { name: "AMERICAS", n: 10, color: NAVY },
+  { name: "MIDDLE EAST", n: 3, color: OCHRE },
+  { name: "AFRICA", n: 1, color: BROWN },
+  { name: "WORLD", n: 1, color: GRAY },
+];
+
+function drawRegionBar(cv: Canvas): void {
+  const y = 134, h = 17, total = 34;
+  let x = MX;
+  REGIONS.forEach((r, i) => {
+    const w = i === REGIONS.length - 1 ? MX + CW - x : Math.round((CW * r.n) / total);
+    cv.fillRect(x, y, w, h, r.color);
+    if (r.n >= 3) {
+      centered(cv, SANS, `${r.name} ${r.n}`, x + w / 2, y + 12.5, 10.5, WHITE, 0.5);
+    } else {
+      centered(cv, SANS, `${r.n}`, x + w / 2, y + 12.5, 10.5, WHITE, 0.5);
+    }
+    x += w;
+  });
+  // Bar captions: what the bar is (left), the two one-story regions whose
+  // names cannot fit inside a 28px segment (right).
+  drawText(cv, SANS, "STORIES BY REGION", MX, 163, 10, MUTED, 1.5);
+  rightAligned(cv, SANS, "AFRICA 1 — WORLD 1", MX + CW, 163, 10, MUTED, 1.5);
+}
+
+// ------------------------------------------------------------- timeline
+const STOPS: { t: string; text: string }[] = [
+  { t: "OVERNIGHT", text: "Kyiv struck again" },
+  { t: "MORNING", text: "Delhi passes quota package" },
+  { t: "MIDDAY", text: "Oslo drops Nobel chief" },
+  { t: "AFTERNOON", text: "Senate grills Nvidia chief" },
+  { t: "EVENING", text: "El Niño warning lands" },
+  { t: "TONIGHT", text: "Chess Game 8 in Geneva" },
+];
+
+function drawTimeline(cv: Canvas): void {
+  drawText(cv, SANS, "FRIDAY AROUND THE CLOCK", MX, 179, 11.5, RED, 1.5);
+  const lineY = 186;
+  cv.fillRect(MX, lineY, CW, 1.5, FAINT);
+  const cellW = CW / STOPS.length;
+  STOPS.forEach((s, i) => {
+    const x = MX + cellW * i;
+    const cx = x + cellW / 2;
+    disc(cv, cx, lineY + 0.75, 3.5, RED);
+    centered(cv, SANS, s.t, cx, 201, 11, RED, 1);
+    const lines = wrap(SANS, s.text, 12, cellW - 10);
+    lines.forEach((ln, li) => {
+      centered(cv, SANS, ln, cx, 215 + li * 13, 12, INK);
+    });
+  });
+}
+
+// ---------------------------------------------------------- hero scenes
+// Flat vector scenes, 316x44 panoramic bands, muted newspaper palette.
+function sceneKyiv(cv: Canvas, x: number, y: number): void {
+  cv.fillRect(x, y, 316, 44, [33, 39, 61]);
+  // Skyline silhouettes with lit windows (deterministic pattern).
+  for (let i = 0; i < 14; i++) {
+    const bw = 17 + ((i * 37) % 13);
+    const bh = 13 + ((i * 53) % 19);
+    const bx = x + 3 + i * 22;
+    cv.fillRect(bx, y + 44 - bh, bw, bh, [13, 17, 29]);
+    if (bh > 20) {
+      cv.fillRect(bx + 4, y + 44 - bh + 5, 2, 2, [232, 206, 150]);
+      cv.fillRect(bx + bw - 6, y + 44 - bh + 10, 2, 2, [232, 206, 150]);
+    }
+  }
+  // Explosion burst.
+  const cx = x + 216, cy = y + 15;
+  const star: Pt[] = [];
+  for (let k = 0; k < 16; k++) {
+    const a = (k * Math.PI) / 8 + 0.3;
+    const r = k % 2 === 0 ? 14 : 5.5;
+    star.push([cx + r * Math.cos(a), cy + r * Math.sin(a) * 0.8]);
+  }
+  polyFill(cv, star, [233, 141, 54]);
+  disc(cv, cx, cy, 4.5, [247, 199, 94]);
+  // Smoke.
+  disc(cv, x + 240, y + 8, 6, [110, 116, 128]);
+  disc(cv, x + 254, y + 12, 8, [110, 116, 128]);
+  disc(cv, x + 228, y + 5, 4.5, [110, 116, 128]);
+  cv.fillRect(x, y + 41, 316, 3, [10, 13, 22]);
+}
+
+function sceneCapitol(cv: Canvas, x: number, y: number): void {
+  cv.fillRect(x, y, 316, 44, [203, 214, 211]);
+  cv.fillRect(x, y + 38, 316, 6, [148, 158, 146]);
+  const stone: RGB = [238, 235, 227], shade: RGB = [196, 192, 180];
+  cv.fillRect(x + 52, y + 30, 120, 12, stone);
+  for (let i = 0; i < 8; i++) cv.fillRect(x + 58 + i * 14, y + 30, 3, 12, shade);
+  cv.fillRect(x + 48, y + 26, 128, 4, stone);
+  cv.fillRect(x + 100, y + 20, 24, 6, stone);
+  polyFill(cv, arcPts(x + 112, y + 20, 13, Math.PI, 2 * Math.PI), stone);
+  cv.fillRect(x + 111, y + 4, 2, 3, shade);
+  // Microchip.
+  const bx = x + 234, by = y + 7;
+  cv.fillRect(bx, by, 30, 30, [23, 27, 37]);
+  boxStroke(cv, bx + 8, by + 8, 14, 14, 1.5, [120, 200, 160]);
+  for (let i = 0; i < 3; i++) {
+    seg(cv, bx - 5, by + 6 + i * 9, bx, by + 6 + i * 9, 1.5, [120, 200, 160]);
+    seg(cv, bx + 30, by + 6 + i * 9, bx + 35, by + 6 + i * 9, 1.5, [120, 200, 160]);
+  }
+}
+
+function sceneDelhi(cv: Canvas, x: number, y: number): void {
+  cv.fillRect(x, y, 316, 44, [233, 225, 201]);
+  cv.fillRect(x, y + 40, 316, 4, [190, 178, 148]);
+  const stone: RGB = [216, 205, 180], shade: RGB = [172, 160, 134];
+  cv.fillRect(x + 26, y + 30, 150, 12, stone);
+  for (let i = 0; i < 17; i++) cv.fillRect(x + 31 + i * 9, y + 30, 2, 12, shade);
+  cv.fillRect(x + 22, y + 26, 158, 4, stone);
+  polyFill(cv, arcPts(x + 101, y + 26, 14, Math.PI, 2 * Math.PI), stone);
+  seg(cv, x + 101, y + 12, x + 101, y + 8, 1.5, [120, 110, 90]);
+  // Flag of India on a pole.
+  seg(cv, x + 238, y + 6, x + 238, y + 42, 2, [80, 80, 80]);
+  cv.fillRect(x + 238, y + 6, 26, 4, [224, 138, 60]);
+  cv.fillRect(x + 238, y + 10, 26, 5, [246, 246, 246]);
+  cv.fillRect(x + 238, y + 15, 26, 4, [58, 128, 70]);
+  disc(cv, x + 251, y + 12.5, 2.2, NAVY);
+}
+
+// --------------------------------------------------------------- heroes
+interface Hero {
+  kick: string; head: string; dek: string; source: string;
+  bkind: BadgeKind; stat: [string, string];
+  scene: (cv: Canvas, x: number, y: number) => void;
+}
+const HEROES: Hero[] = [
+  {
+    kick: "1 — KYIV — WAR",
+    head: "Russia strikes Kyiv for a third day",
+    dek: "A missile hit a shopping mall, killing four; attacks killed two dozen civilians.",
+    source: "Reuters", bkind: "CONFIRMED", stat: ["4", "KILLED"],
+    scene: sceneKyiv,
+  },
+  {
+    kick: "2 — WASHINGTON — TECH",
+    head: "Senators grill Nvidia chief over China chips",
+    dek: "Huang tells the Senate AI chips were smuggled to China; denies knowing diversion.",
+    source: "Reuters", bkind: "CONFIRMED", stat: ["-0.8%", "NVIDIA"],
+    scene: sceneCapitol,
+  },
+  {
+    kick: "3 — NEW DELHI — POLITICS",
+    head: "India passes women's reservation package",
+    dek: "Rajya Sabha votes 177–65 for delimitation, reserving 33% of seats for women.",
+    source: "The Hindu", bkind: "CONFIRMED", stat: ["177–65", ""],
+    scene: sceneDelhi,
+  },
+];
+
+function drawHeroes(cv: Canvas): void {
+  const top = 248, cardW = 316;
+  cv.fillRect(MX, top, CW, 2, INK);
+  // Gutter hairlines.
+  cv.fillRect(348, top + 8, 1, 168, FAINT);
+  cv.fillRect(676, top + 8, 1, 168, FAINT);
+  HEROES.forEach((h, i) => {
+    const x = MX + i * (cardW + 12);
+    h.scene(cv, x, top + 6);
+    boxStroke(cv, x, top + 6, cardW, 44, 1, FAINT);
+    badge(cv, x + 6, top + 11, h.bkind);
+    drawText(cv, SANS, h.kick, x, top + 68, 11, RED, 1);
+    const hs = fitLines(SERIF, h.head, 23, cardW, 2);
+    wrap(SERIF, h.head, hs, cardW).forEach((ln, li) => {
+      drawText(cv, SERIF, ln, x, top + 90 + li * 25, hs, INK);
+    });
+    wrap(SANS, h.dek, 13, cardW).forEach((ln, li) => {
+      drawText(cv, SANS, ln, x, top + 139 + li * 15, 13, INK);
+    });
+    drawText(cv, SANS, `SOURCE: ${h.source.toUpperCase()}`, x, top + 171, 9.5, MUTED, 0.5);
+    statChip(cv, x + cardW, top + 48, h.stat[0], h.stat[1]);
+  });
+  cv.fillRect(MX, top + 179, CW, 2, INK);
+}
+
+// ------------------------------------------------------ secondary cards
+type IconFn = (cv: Canvas, cx: number, cy: number, bg: RGB) => void;
+const iconSun: IconFn = (cv, cx, cy) => {
+  disc(cv, cx, cy - 2.5, 4.5, WHITE);
+  for (const yy of [cy + 4.5, cy + 7.5]) {
+    polyStroke(cv, [[cx - 7, yy], [cx - 3.5, yy - 2], [cx, yy], [cx + 3.5, yy - 2], [cx + 7, yy]], 1.4, WHITE, false);
+  }
+};
+const iconCoin: IconFn = (cv, cx, cy) => {
+  // Falling trend line with an arrowhead (crypto slide).
+  polyStroke(cv, [[cx - 7, cy - 4], [cx - 2, cy + 0.5], [cx + 1, cy - 2], [cx + 5.5, cy + 3.5]], 1.8, WHITE, false);
+  polyFill(cv, [[cx + 6, cy - 0.2], [cx + 6.4, cy + 4.6], [cx + 1.8, cy + 4]], WHITE);
+};
+const iconMedal: IconFn = (cv, cx, cy, bg) => {
+  polyFill(cv, [[cx - 5, cy - 8], [cx - 1.5, cy - 8], [cx - 2, cy - 2], [cx - 4.5, cy - 2]], WHITE);
+  polyFill(cv, [[cx + 5, cy - 8], [cx + 1.5, cy - 8], [cx + 2, cy - 2], [cx + 4.5, cy - 2]], WHITE);
+  disc(cv, cx, cy + 3.5, 4.2, WHITE);
+  disc(cv, cx, cy + 3.5, 2.2, bg);
+};
+const iconCourt: IconFn = (cv, cx, cy) => {
+  polyFill(cv, [[cx - 8, cy - 3], [cx + 8, cy - 3], [cx, cy - 8]], WHITE);
+  cv.fillRect(Math.round(cx - 6.5), Math.round(cy - 1), 2, 7, WHITE);
+  cv.fillRect(Math.round(cx - 1), Math.round(cy - 1), 2, 7, WHITE);
+  cv.fillRect(Math.round(cx + 4.5), Math.round(cy - 1), 2, 7, WHITE);
+  cv.fillRect(Math.round(cx - 8), Math.round(cy + 7), 16, 2, WHITE);
+};
+const iconQuake: IconFn = (cv, cx, cy) => {
+  polyStroke(cv, [[cx - 8, cy + 1], [cx, cy - 6], [cx + 8, cy + 1]], 1.5, WHITE, false);
+  polyStroke(cv, [[cx - 6, cy + 1], [cx - 6, cy + 7], [cx + 6, cy + 7], [cx + 6, cy + 1]], 1.5, WHITE, false);
+  polyStroke(cv, [[cx - 1, cy + 1], [cx + 1, cy + 3.5], [cx - 0.5, cy + 6.5]], 1.3, WHITE, false);
+};
+const iconExit: IconFn = (cv, cx, cy, bg) => {
+  disc(cv, cx - 1, cy, 7, WHITE);
+  disc(cv, cx - 1, cy, 5.2, bg);
+  seg(cv, cx - 3, cy, cx + 6, cy, 2, WHITE);
+  polyFill(cv, [[cx + 3.5, cy - 3], [cx + 8, cy], [cx + 3.5, cy + 3]], WHITE);
+};
+const iconDome: IconFn = (cv, cx, cy) => {
+  polyFill(cv, arcPts(cx, cy + 4, 7, Math.PI, 2 * Math.PI), WHITE);
+  cv.fillRect(Math.round(cx - 8), Math.round(cy + 4), 16, 2, WHITE);
+  cv.fillRect(Math.round(cx - 0.75), Math.round(cy - 9), 2, 5, WHITE);
+  cv.fillRect(Math.round(cx - 2.5), Math.round(cy - 7.5), 5, 2, WHITE);
+};
+const iconChess: IconFn = (cv, cx, cy, bg) => {
+  for (let r = 0; r < 4; r++) {
+    for (let c = 0; c < 4; c++) {
+      if ((r + c) % 2 === 0) cv.fillRect(Math.round(cx - 8 + c * 4), Math.round(cy - 8 + r * 4), 4, 4, WHITE);
+    }
+  }
+  disc(cv, cx, cy - 1.5, 2.8, bg);
+  polyFill(cv, [[cx - 3.5, cy + 6], [cx + 3.5, cy + 6], [cx - 1.5, cy + 1], [cx + 1.5, cy + 1]], bg);
+};
+
+interface Card {
+  kick: string; color: RGB; icon: IconFn; head: string; sum: string;
+  source: string; bkind: BadgeKind;
+}
+const CARDS: Card[] = [
+  { kick: "4 — GENEVA — CLIMATE", color: GRAY, icon: iconSun, head: "Super El Niño to peak within weeks", sum: "Peaks Dec-Jan; among the strongest El Niños since 1950.", source: "WMO", bkind: "OFFICIAL" },
+  { kick: "5 — NEW YORK — MARKETS", color: NAVY, icon: iconCoin, head: "Crypto falls under $2 trillion", sum: "Bitcoin slid 14% in a day on Big Tech's encryption alarm.", source: "Reuters", bkind: "CONFIRMED" },
+  { kick: "6 — OSLO — POLITICS", color: TEAL, icon: iconMedal, head: "Nobel Peace chief denied a second term", sum: "Ruling party drops Frydnes as Nobel Peace chief.", source: "Reuters", bkind: "REPORTED" },
+  { kick: "7 — PARIS — JUSTICE", color: TEAL, icon: iconCourt, head: "Assad aide faces French judges", sum: "Assad's ex-aide to French judges over Ghouta attack.", source: "AFP", bkind: "REPORTED" },
+  { kick: "8 — ANKARA — DISASTER", color: RED, icon: iconQuake, head: "M5.5 quake shakes central Turkey", sum: "Magnitude 5.5 earthquake struck Corum province.", source: "AFAD", bkind: "OFFICIAL" },
+  { kick: "9 — KHARTOUM — DIPLOMACY", color: OCHRE, icon: iconExit, head: "UAE walks out of Sudan Quad", sum: "Abu Dhabi quits the Sudan peace group, citing differences.", source: "Reuters", bkind: "REPORTED" },
+  { kick: "10 — VATICAN — CHURCH", color: TEAL, icon: iconDome, head: "Report finds abuse of nuns, friars", sum: "Many nuns, friars suffered abuse by superiors — report.", source: "Vatican commission", bkind: "OFFICIAL" },
+  { kick: "11 — GENEVA — CHESS", color: TEAL, icon: iconChess, head: "Gukesh draws; Sindarov leads 4–2", sum: "The champion halts a two-game slide with a Game 7 draw.", source: "Chess.com", bkind: "CONFIRMED" },
+];
+
+function drawCards(cv: Canvas): void {
+  const cardW = 236, cardH = 100, gapX = 9, gapY = 8, y0 = 436;
+  CARDS.forEach((c, i) => {
+    const x = MX + (i % 4) * (cardW + gapX);
+    const y = y0 + Math.floor(i / 4) * (cardH + gapY);
+    boxStroke(cv, x, y, cardW, cardH, 1, FAINT);
+    cv.fillRect(x + 7, y + 7, 20, 20, c.color);
+    c.icon(cv, x + 17, y + 17, c.color);
+    const bw = Math.ceil(textWidth(SANS, c.bkind, 9, 0.5)) + 11;
+    const ks = fitSize(SANS, c.kick, 10.5, cardW - 33 - bw - 10, 0.5, 8);
+    drawText(cv, SANS, c.kick, x + 33, y + 21, ks, RED, 0.5);
+    badge(cv, x + cardW - 7 - bw, y + 6, c.bkind);
+    const hs = fitLines(SERIF, c.head, 15.5, cardW - 14, 2);
+    wrap(SERIF, c.head, hs, cardW - 14).forEach((ln, li) => {
+      drawText(cv, SERIF, ln, x + 7, y + 42 + li * 16, hs, INK);
+    });
+    wrap(SANS, c.sum, 13, cardW - 14).forEach((ln, li) => {
+      drawText(cv, SANS, ln, x + 7, y + 74 + li * 14, 13, INK);
+    });
+    drawText(cv, SANS, `SOURCE: ${c.source.toUpperCase()}`, x + 7, y + 97, 9.5, MUTED, 0.5);
+  });
 }
 
 // ------------------------------------------------------------------ map
-// Stylised world map: continent outlines as (lon, lat) polygons projected
-// onto the panel. Recognisable shapes, newspaper-graphic simplicity.
-const MAPY = 188, MAPH = 216;
-const PX = (lon: number): number => M + ((lon + 180) * CW) / 360;
-const PY = (lat: number): number => MAPY + ((80 - lat) * MAPH) / 138;
+// Small pinned world map: v1's stylised continent polygons, reprojected
+// onto a 460x110 panel. Pins 1-11 match the hero/card numbering; the
+// numbered disc is offset from the true point with a leader line so the
+// European cluster stays readable.
+const MAPX = MX, MAPY = 660, MAPW = 460, MAPH = 110;
+const PX = (lon: number): number => MAPX + ((lon + 180) * MAPW) / 360;
+const PY = (lat: number): number => MAPY + ((82 - lat) * MAPH) / 128;
 const proj = (pts: [number, number][]): Pt[] => pts.map(([lo, la]) => [PX(lo), PY(la)]);
 
 const NORTH_AMERICA: [number, number][] = [
@@ -191,9 +528,6 @@ const SOUTH_AMERICA: [number, number][] = [
   [-39, -13], [-35, -8], [-38, -5], [-44, -3], [-50, 0], [-54, 3],
   [-58, 6], [-62, 9], [-68, 11], [-72, 12], [-76, 10], [-79, 9],
 ];
-// One Eurasian landmass: Iberia, up the Atlantic coast, along the Arctic
-// shore to Bering, down the Pacific, around South-East Asia, India and
-// Arabia, then back along the Mediterranean to Gibraltar.
 const EURASIA: [number, number][] = [
   [-9, 37], [-9, 43], [-2, 44], [-1, 46], [-4, 48], [-1, 50], [2, 51],
   [5, 53], [7, 54], [8, 57], [11, 55], [14, 55], [18, 55], [20, 54],
@@ -278,231 +612,171 @@ const LANDMASS: [number, number][][] = [
   HONSHU, HOKKAIDO,
 ];
 
-// Numbered pins: the dot sits on the true location; the numbered disc is
-// offset (dx, dy) with a leader line, so dense Europe never collides.
 interface Pin { n: string; lon: number; lat: number; dx: number; dy: number }
 const PINS: Pin[] = [
-  { n: "1", lon: 30.5, lat: 50.4, dx: 36, dy: -28 },    // Kyiv
-  { n: "2", lon: 77.2, lat: 28.6, dx: 32, dy: -26 },    // Delhi
-  { n: "3", lon: 10.75, lat: 59.9, dx: -32, dy: -16 },  // Oslo
-  { n: "4", lon: 2.35, lat: 48.85, dx: -42, dy: -4 },   // Paris
-  { n: "5", lon: 34.6, lat: 40.6, dx: 38, dy: 24 },     // Corum, Turkey
-  { n: "6", lon: 90.4, lat: 23.8, dx: 36, dy: 18 },     // Dhaka
-  { n: "7", lon: -77.0, lat: 38.9, dx: -40, dy: -16 },  // Washington
-  { n: "8", lon: 36.0, lat: 13.0, dx: 4, dy: 34 },      // Sudan / the Horn
-  { n: "9", lon: -155, lat: -3, dx: 0, dy: -32 },       // El Niño, Pacific
-  { n: "10", lon: 12.45, lat: 41.9, dx: 26, dy: 22 },   // Vatican
-  { n: "11", lon: 6.14, lat: 46.2, dx: 18, dy: -30 },   // Geneva
+  { n: "1", lon: 30.5, lat: 50.4, dx: 16, dy: -16 },    // Kyiv
+  { n: "2", lon: -77.0, lat: 38.9, dx: -26, dy: 12 },   // Washington
+  { n: "3", lon: 77.2, lat: 28.6, dx: 22, dy: -14 },    // Delhi
+  { n: "4", lon: 6.14, lat: 46.2, dx: 18, dy: -14 },    // Geneva (climate)
+  { n: "5", lon: -74.0, lat: 40.7, dx: 4, dy: -24 },    // New York
+  { n: "6", lon: 10.75, lat: 59.9, dx: -14, dy: -13 },  // Oslo
+  { n: "7", lon: 2.35, lat: 48.85, dx: -30, dy: -2 },   // Paris
+  { n: "8", lon: 32.9, lat: 39.9, dx: 27, dy: -6 },     // Ankara
+  { n: "9", lon: 32.6, lat: 15.6, dx: 24, dy: 12 },     // Khartoum
+  { n: "10", lon: 12.45, lat: 41.9, dx: 16, dy: 17 },   // Vatican
+  { n: "11", lon: 6.14, lat: 46.2, dx: -4, dy: 26 },    // Geneva (chess)
 ];
 
 function drawMap(cv: Canvas): void {
-  // Ocean panel.
-  cv.fillRect(M, MAPY, CW, MAPH, OCEAN);
-  // Landmasses: sand fill, ink coastline.
+  drawText(cv, SANS, "WHERE IT HAPPENED", MX, 654, 11.5, RED, 1.5);
+  cv.fillRect(MAPX, MAPY, MAPW, MAPH, OCEAN);
   for (const land of LANDMASS) {
     const pts = proj(land);
     polyFill(cv, pts, LAND);
-    polyStroke(cv, pts, 1.1, COAST);
+    polyStroke(cv, pts, 1, COAST);
   }
-  // Ocean names, kept clear of the coasts.
-  centered(cv, SANS, "PACIFIC OCEAN", PX(-150), PY(-22), 12, MUTED, 2);
-  centered(cv, SANS, "INDIAN OCEAN", PX(83), PY(-26), 12, MUTED, 2);
-  // Pins: leader, true-point dot, red numbered disc.
   for (const p of PINS) {
     const tx = PX(p.lon), ty = PY(p.lat);
     const cx = tx + p.dx, cy = ty + p.dy;
-    seg(cv, tx, ty, cx, cy, 1.1, MUTED);
-    disc(cv, cx, cy, 11, RED);
-    disc(cv, tx, ty, 3.2, INK);
-    const ns = p.n.length > 1 ? 12 : 14;
-    centered(cv, SERIF, p.n, cx, cy + ns * 0.35, ns, WHITE);
+    seg(cv, tx, ty, cx, cy, 1, MUTED);
+    disc(cv, cx, cy, 8.5, RED);
+    disc(cv, tx, ty, 2.6, INK);
+    centered(cv, SERIF, p.n, cx, cy + 3.5, 10, WHITE);
   }
-  // Panel frame on top of everything.
-  cv.fillRect(M, MAPY, CW, 2, INK);
-  cv.fillRect(M, MAPY + MAPH - 2, CW, 2, INK);
-  cv.fillRect(M, MAPY, 2, MAPH, INK);
-  cv.fillRect(M + CW - 2, MAPY, 2, MAPH, INK);
-  // Caption under the map.
+  boxStroke(cv, MAPX, MAPY, MAPW, MAPH, 1.5, INK);
   centered(
-    cv, SANS, "THE DAY ON ONE MAP — PIN NUMBERS MATCH THE STORIES BELOW",
-    W / 2, MAPY + MAPH + 24, 13, MUTED, 1,
+    cv, SANS,
+    "PINS: 1 KYIV — 2 WASHINGTON — 3 NEW DELHI — 4 GENEVA — 5 NEW YORK — 6 OSLO — 7 PARIS — 8 ANKARA — 9 KHARTOUM — 10 VATICAN — 11 GENEVA",
+    W / 2, 784, 10, MUTED, 0.5,
   );
 }
 
-// ---------------------------------------------------------------- heroes
-// Two lead stories side by side: red pin kicker, serif display headline,
-// sans body in the text master. Both bodies are held to two lines so the
-// briefs below keep their room.
-function hero(
-  cv: Canvas, x: number,
-  kicker: string, head1: string, head2: string, body: string,
-): void {
-  drawText(cv, SANS, kicker, x, 470, 15, RED, 1.5);
-  const hs = Math.min(
-    fitSize(SERIF, head1, 40, COLW),
-    fitSize(SERIF, head2, 40, COLW),
-  );
-  drawText(cv, SERIF, head1, x, 514, hs, INK);
-  drawText(cv, SERIF, head2, x, 558, hs, INK);
-  const lines = wrap(SANS, body, 18, COLW);
-  lines.forEach((ln, i) => {
-    drawText(cv, SANS, ln, x, 586 + i * 24, 18, INK);
+// ------------------------------------------------------------ date check
+const DATECHECK: { text: string; date: string }[] = [
+  { text: "Kim ends his Beijing visit", date: "3 DEC" },
+  { text: "Hormuz tanker hit by mines", date: "2 DEC" },
+  { text: "Epstein files bill passes", date: "3 DEC" },
+  { text: "Salesforce down 10% after hours", date: "3 DEC" },
+];
+
+function drawDateCheck(cv: Canvas): void {
+  const x = 498, w = CW - (x - MX);
+  drawText(cv, SANS, "DATE CHECK — NOT 4 DECEMBER", x, 654, 11.5, RED, 1.5);
+  boxStroke(cv, x, MAPY, w, MAPH, 1.5, INK);
+  const rowH = MAPH / DATECHECK.length;
+  DATECHECK.forEach((d, i) => {
+    const ry = MAPY + i * rowH;
+    if (i > 0) cv.fillRect(x + 1, Math.round(ry), w - 2, 1, FAINT);
+    drawText(cv, SANS, d.text, x + 14, ry + 19, 12.5, INK);
+    rightAligned(cv, SERIF, d.date, x + w - 14, ry + 19.5, 14, RED);
   });
 }
 
-function drawHeroes(cv: Canvas): void {
-  // Rule above the heroes, hairline down the gutter.
-  cv.fillRect(M, 444, CW, 2, INK);
-  cv.fillRect(511, 458, 1, 150, FAINT);
-  hero(
-    cv, M,
-    "1 — EUROPE: THE WAR IN UKRAINE",
-    "RUSSIA STRIKES KYIV",
-    "FOR A THIRD DAY",
-    "A missile hit a shopping mall, killing four, a day after " +
-    "strikes killed two dozen civilians.",
-  );
-  hero(
-    cv, COLR,
-    "2 — ASIA: INDIA'S PARLIAMENT",
-    "INDIA PASSES WOMEN'S",
-    "RESERVATION PACKAGE",
-    "The Rajya Sabha votes 177–65 for delimitation, reserving " +
-    "33% of seats for women.",
-  );
-}
+// --------------------------------------------------------- also on friday
+// One-liners: ALL-CAPS dateline (red), text (ink), source (muted). Words
+// carry their segment colour through the greedy wrap.
+interface AlsoItem { dl: string; text: string; src: string }
+const ALSO_L: AlsoItem[] = [
+  { dl: "NEW YORK", text: "Tech giants urge post-quantum encryption rush", src: "Reuters" },
+  { dl: "UNITED NATIONS", text: "UN seeks $2.8B as Horn famine risk grows", src: "UN" },
+  { dl: "DHAKA", text: "Hasina postpones her return to Bangladesh", src: "agencies" },
+  { dl: "BENGALURU", text: "Anthropic to open India AI lab in early 2027", src: "company" },
+  { dl: "MUMBAI", text: "Walmart names Bhagat Flipkart CEO from Feb 2027", src: "Walmart" },
+  { dl: "NEW DELHI", text: "Gagan Narang confirmed as next IOA president", src: "PTI" },
+  { dl: "LADAKH", text: "First elections called to eight Hill Councils", src: "officials" },
+  { dl: "KATHMANDU", text: "Nepal declares 3,915 missing in floods dead", src: "disaster authority" },
+  { dl: "NAGPUR", text: "Four tigers found dead in a wildlife sanctuary", src: "officials" },
+  { dl: "DHAKA", text: "ADB approves $350M for inclusive education", src: "ADB" },
+  { dl: "STOCKHOLM", text: "Sweden signals deeper India partnership", src: "government" },
+];
+const ALSO_R: AlsoItem[] = [
+  { dl: "WASHINGTON", text: "Jobless claims fall to a 57.5-year low", src: "Labor Dept" },
+  { dl: "NEW YORK", text: "Nasdaq +0.3% as tech rises 1%; IBM jumps 8.7%", src: "Reuters" },
+  { dl: "AUSTIN", text: "Musk: two SpaceX shares for every US child, $18B", src: "reports" },
+  { dl: "WASHINGTON", text: "Trump takes a call from Fed chair Warsh", src: "White House" },
+  { dl: "WASHINGTON", text: "Trump secures his 300th judicial appointment", src: "Senate" },
+  { dl: "NEW YORK", text: "Tesla, SpaceX weigh a megamerger by Christmas", src: "reports" },
+  { dl: "JERUSALEM", text: "Eisenkot back on track to oust Netanyahu", src: "Reuters" },
+  { dl: "MANCHESTER", text: "Haaland hits scoring milestone as City win", src: "agencies" },
+  { dl: "NEW DELHI", text: "Bank strike over IDBI sale disrupts services", src: "unions" },
+  { dl: "GULF", text: "Energy giants hedge Iran war risks overseas", src: "Reuters" },
+  { dl: "TORONTO", text: "Loonie weakens; US crude -2.6% at $84.72", src: "Reuters" },
+  { dl: "NEW DELHI", text: "CAT 2026 provisional answer key released", src: "IIM" },
+];
 
-// --------------------------------------------------------------- briefs
-// Region-grouped one-line briefs. Each item leads with its map pin number
-// (or an em dash when it shares a pin) drawn in red; body copy is the sans
-// text master at 17px. Columns flow independently and report where they
-// end so the layout can be checked.
-function drawItem(cv: Canvas, x: number, yBase: number, text: string): number {
-  const lines = wrap(SANS, text, 17, COLW);
-  lines.forEach((ln, i) => {
-    const y = yBase + i * 22;
-    if (i === 0) {
-      const cut = ln.indexOf("—");
-      if (cut >= 0) {
-        const head = ln.slice(0, cut + 1);
-        drawText(cv, SANS, head, x, y, 17, RED);
-        const restX = x + textWidth(SANS, head, 17) + textWidth(SANS, " ", 17);
-        drawText(cv, SANS, ln.slice(cut + 1).trim(), restX, y, 17, INK);
-        return;
-      }
+function drawAlsoItem(cv: Canvas, x: number, yBase: number, it: AlsoItem, maxW: number): number {
+  const size = 13;
+  type Tok = { w: string; c: RGB };
+  const toks: Tok[] = [
+    ...`${it.dl} —`.split(" ").map((w): Tok => ({ w, c: RED })),
+    ...it.text.split(" ").map((w): Tok => ({ w, c: INK })),
+    ..."—".split(" ").map((w): Tok => ({ w, c: MUTED })),
+    ...it.src.split(" ").map((w): Tok => ({ w, c: MUTED })),
+  ];
+  const spaceW = textWidth(SANS, " ", size);
+  // Greedy wrap into lines of tokens.
+  const lines: Tok[][] = [];
+  let cur: Tok[] = [];
+  let curW = 0;
+  for (const t of toks) {
+    const ww = textWidth(SANS, t.w, size);
+    const add = cur.length === 0 ? ww : ww + spaceW;
+    if (cur.length > 0 && curW + add > maxW) {
+      lines.push(cur);
+      cur = [t];
+      curW = ww;
+    } else {
+      cur.push(t);
+      curW += add;
     }
-    drawText(cv, SANS, ln, x, y, 17, INK);
+  }
+  if (cur.length > 0) lines.push(cur);
+  lines.forEach((ln, li) => {
+    let pen = x;
+    const y = yBase + li * 13.8;
+    ln.forEach((t, ti) => {
+      if (ti > 0) pen += spaceW;
+      pen += drawText(cv, SANS, t.w, pen, y, size, t.c);
+    });
   });
   return lines.length;
 }
 
-interface Region { name: string; items: string[] }
-
-function briefColumn(cv: Canvas, x: number, regions: Region[], y0: number): number {
-  let y = y0;
-  let end = y0;
-  regions.forEach((r, ri) => {
-    if (ri > 0) cv.fillRect(x, y - 13, COLW, 1, FAINT);
-    cv.fillRect(x, y - 11, 8, 8, RED);
-    drawText(cv, SANS, r.name, x + 16, y, 15, INK, 2);
-    let iy = y + 22;
-    for (const it of r.items) {
-      const n = drawItem(cv, x, iy, it);
-      iy += n * 22;
-    }
-    end = iy - 22;
-    y = end + 26;
-  });
-  return end;
+function drawAlso(cv: Canvas): void {
+  cv.fillRect(MX, 798, 8, 8, RED);
+  drawText(cv, SANS, "ALSO ON FRIDAY", MX + 16, 804, 12, INK, 2);
+  cv.fillRect(MX, 810, CW, 1.5, INK);
+  const colW = 478, xR = MX + CW - colW;
+  let y = 822;
+  for (const it of ALSO_L) y += drawAlsoItem(cv, MX, y, it, colW) * 13.8;
+  y = 822;
+  for (const it of ALSO_R) y += drawAlsoItem(cv, xR, y, it, colW) * 13.8;
 }
 
-function drawBriefs(cv: Canvas): void {
-  cv.fillRect(M, 626, CW, 2, INK);
-  cv.fillRect(511, 640, 1, 250, FAINT);
-  const left: Region[] = [
-    {
-      name: "EUROPE",
-      items: [
-        "3 — Norway: Nobel Peace chief denied 2nd term.",
-        "4 — Assad aide to French judges over Ghouta.",
-        "5 — M5.5 earthquake strikes central Turkey.",
-      ],
-    },
-    {
-      name: "ASIA",
-      items: [
-        "6 — Hasina postpones her return to Bangladesh.",
-        "— Anthropic plans India AI lab for early 2027.",
-      ],
-    },
-    {
-      name: "CLIMATE",
-      items: [
-        "9 — Super El Niño to peak Dec–Jan, among the strongest since 1950 — WMO.",
-      ],
-    },
-  ];
-  const right: Region[] = [
-    {
-      name: "AMERICAS",
-      items: [
-        "7 — Nvidia's Huang tells Senate AI chips were smuggled to China; denies knowing.",
-      ],
-    },
-    {
-      name: "AFRICA & MIDDLE EAST",
-      items: [
-        "8 — UAE quits Sudan Quad; UN seeks $2.8B as famine risk grows in the Horn.",
-      ],
-    },
-    {
-      name: "VATICAN",
-      items: [
-        "10 — Vatican: abuse of nuns, friars widespread.",
-      ],
-    },
-    {
-      name: "SPORT",
-      items: [
-        "11 — Gukesh draws Game 7; Sindarov leads 4–2.",
-        "— Haaland hits a scoring milestone as City win.",
-      ],
-    },
-  ];
-  const endL = briefColumn(cv, M, left, 650);
-  const endR = briefColumn(cv, COLR, right, 650);
-  console.log("briefs end: left", endL, "right", endR);
-}
-
-// ---------------------------------------------------------- stats strip
-const STATS: [string, string][] = [
-  ["4", "KILLED IN KYIV"],
-  ["177–65", "DELIMITATION VOTE"],
-  ["$2.8B", "HORN OF AFRICA APPEAL"],
-  ["M5.5", "TURKEY QUAKE"],
-  ["4–2", "CHESS TITLE SCORE"],
-];
-
-function drawStats(cv: Canvas): void {
-  cv.fillRect(M, 926, CW, 3, INK);
-  const cellW = CW / STATS.length;
-  STATS.forEach(([num, lab], i) => {
-    const cx = M + cellW * i + cellW / 2;
-    if (i > 0) cv.fillRect(Math.round(M + cellW * i), 940, 1, 56, FAINT);
-    centered(cv, SERIF, num, cx, 968, 37, INK);
-    centered(cv, SANS, lab, cx, 994, 13, MUTED, 1);
+// --------------------------------------------------------------- footer
+function drawFooter(cv: Canvas): void {
+  cv.fillRect(MX, 982, CW, 1.5, INK);
+  const text =
+    "HOW SURE: OFFICIAL = the authority's own word — CONFIRMED = two or more major outlets — " +
+    "REPORTED = one outlet. Every story here happened, or was first reported, on Friday " +
+    "4 December 2026 in some time zone. Scenes are drawn, not photographs.";
+  wrap(SANS, text, 9.5, CW).forEach((ln, li) => {
+    drawText(cv, SANS, ln, MX, 994 + li * 12, 9.5, MUTED);
   });
-  cv.fillRect(M, 1008, CW, 2, INK);
 }
 
 // ------------------------------------------------------------------ main
 function main(): void {
   const cv = new Canvas(W, W, PAPER);
   drawMasthead(cv);
-  drawMap(cv);
+  drawRegionBar(cv);
+  drawTimeline(cv);
   drawHeroes(cv);
-  drawBriefs(cv);
-  drawStats(cv);
+  drawCards(cv);
+  drawMap(cv);
+  drawDateCheck(cv);
+  drawAlso(cv);
+  drawFooter(cv);
   try {
     mkdirSync("/output", { recursive: true });
     savePNG("/output/entry.png", cv);
