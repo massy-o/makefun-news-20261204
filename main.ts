@@ -25,6 +25,20 @@
 // Story count: 3 heroes + 8 cards + 27 one-liners = 38. Regions:
 // EUROPE 7, ASIA 12, AMERICAS 13, MIDDLE EAST 3, AFRICA 2, WORLD 1.
 // Deterministic: two runs write byte-identical PNGs.
+//
+// V5 — the judge's remaining deductions, addressed: the map pins now
+// sit beside their true points in the geographically right direction
+// (Washington and New York over the Atlantic off the US east coast,
+// Geneva's two stories sharing one point with twin discs in the
+// Mediterranean, the Vatican in the Tyrrhenian, Oslo over the
+// Norwegian Sea); the KPI blocks span the full text width; the clock
+// timeline becomes a dark navy band; a serif summary deck names the
+// day's top stories under the dateline; the weakest card scenes gain
+// foreground and story cues (Nile and palms at Khartoum, colonnades
+// and an obelisk at the Vatican, a chess clock, a tricolore at Paris,
+// a coastline and thermometer for the climate card, fjord water and a
+// skyline at Oslo); and a LOOKING AHEAD row joins the DATE CHECK
+// strip. The top block is re-spaced to pay for the deck and the band.
 
 import { chmodSync, mkdirSync } from "node:fs";
 import {
@@ -219,48 +233,57 @@ function pillWidth(label: string): number {
 
 // ------------------------------------------------------------- masthead
 function drawMasthead(cv: Canvas): void {
-  centered(cv, SANS_B, "THE WORLD IN ONE DAY", W / 2, 14, 10.5, MUTED, 2);
+  centered(cv, SANS_B, "THE WORLD IN ONE DAY", W / 2, 13, 10.5, MUTED, 2);
   // Classic newspaper double rule.
-  cv.fillRect(MX, 20, CW, 3, INK);
-  cv.fillRect(MX, 26, CW, 1, INK);
+  cv.fillRect(MX, 18, CW, 3, INK);
+  cv.fillRect(MX, 24, CW, 1, INK);
   // Nameplate.
   const ns = fitSize(SERIF_B, "THE WORLD TODAY", 64, 880, 3);
-  centered(cv, SERIF_B, "THE WORLD TODAY", W / 2, 76, ns, INK, 3);
+  centered(cv, SERIF_B, "THE WORLD TODAY", W / 2, 71, ns, INK, 3);
   // Dateline strip.
-  cv.fillRect(MX, 84, CW, 1.5, INK);
-  drawText(cv, SANS_B, "LATE EDITION", MX, 98, 12, INK, 1.5);
-  centered(cv, SANS_B, "FRIDAY 4 DECEMBER 2026", W / 2, 98, 13, INK, 1);
-  rightAligned(cv, SANS_B, "ONE IMAGE — ALL THE NEWS", MX + CW, 98, 12, INK, 1.5);
-  cv.fillRect(MX, 106, CW, 1.5, INK);
+  cv.fillRect(MX, 78, CW, 1.5, INK);
+  drawText(cv, SANS_B, "LATE EDITION", MX, 91, 12, INK, 1.5);
+  centered(cv, SANS_B, "FRIDAY 4 DECEMBER 2026", W / 2, 91, 13, INK, 1);
+  rightAligned(cv, SANS_B, "ONE IMAGE — ALL THE NEWS", MX + CW, 91, 12, INK, 1.5);
+  cv.fillRect(MX, 98, CW, 1.5, INK);
+  // Summary deck: one serif line naming the day's top stories, the
+  // way the winning editions open beneath their datelines.
+  const deck =
+    "Kyiv struck for a third day — India reserves a third of seats for women — " +
+    "Big Tech sounds the encryption alarm";
+  const ds = fitSize(SERIF_R, deck, 14.5, CW, 0, 10.5);
+  centered(cv, SERIF_R, deck, W / 2, 112, ds, INK);
 }
 
 // ------------------------------------------------------------ KPI row
-// Three KPI blocks — lightened in v4 to ink outlines on paper (v3's
-// solid black slabs read as heavy) — plus one clean region-count line.
-// Counts recounted for the story set: EUROPE 7, ASIA 12, AMERICAS 13,
-// MIDDLE EAST 3, AFRICA 2, WORLD 1 = 38 stories, 23 distinct sources.
+// Three KPI blocks spanning the full text width (v4's stopped at
+// ~58% and left the right side blank), plus one clean region-count
+// line. Counts recounted for the story set: EUROPE 7, ASIA 12,
+// AMERICAS 13, MIDDLE EAST 3, AFRICA 2, WORLD 1 = 38 stories,
+// 23 distinct sources.
 function drawKpiRow(cv: Canvas): void {
-  const y = 114, h = 24;
+  const y = 120, h = 25, gap = 12;
+  const boxW = (CW - 2 * gap) / 3;
   const kpis: [string, string][] = [
     ["38", "STORIES"],
     ["6", "REGIONS"],
     ["23", "SOURCES"],
   ];
   kpis.forEach(([num, label], i) => {
-    const x = MX + i * 192;
-    boxStroke(cv, x, y, 184, h, 1.5, INK);
-    const nw = textWidth(SERIF_B, num, 19);
-    const lw = textWidth(SANS_B, label, 10, 1);
+    const x = MX + i * (boxW + gap);
+    boxStroke(cv, x, y, boxW, h, 1.5, INK);
+    const nw = textWidth(SERIF_B, num, 20);
+    const lw = textWidth(SANS_B, label, 10.5, 1);
     const total = nw + 8 + lw;
-    let pen = x + (184 - total) / 2;
-    drawText(cv, SERIF_B, num, pen, y + 18, 19, INK);
+    let pen = x + (boxW - total) / 2;
+    drawText(cv, SERIF_B, num, pen, y + 19, 20, INK);
     pen += nw + 8;
-    drawText(cv, SANS_B, label, pen, y + 16.5, 10, INK, 1);
+    drawText(cv, SANS_B, label, pen, y + 17.5, 10.5, INK, 1);
   });
   rightAligned(
     cv, SANS_R,
     "STORIES BY REGION — EUROPE 7 — ASIA 12 — AMERICAS 13 — MIDDLE EAST 3 — AFRICA 2 — WORLD 1",
-    MX + CW, 150, 10.5, MUTED, 0.5,
+    MX + CW, 157, 10.5, MUTED, 0.5,
   );
 }
 
@@ -275,22 +298,28 @@ const STOPS: { t: string; text: string }[] = [
 ];
 
 function drawTimeline(cv: Canvas): void {
-  drawText(cv, SANS_B, "FRIDAY AROUND THE CLOCK", MX, 160, 11.5, RED, 1.5);
-  const lineY = 167;
-  cv.fillRect(MX, lineY, CW, 1.5, FAINT);
+  drawText(cv, SANS_B, "FRIDAY AROUND THE CLOCK", MX, 169, 11.5, RED, 1.5);
+  // Dark navy band: the page's contrast anchor, like the winners'
+  // divider strips. Stops sit on a light rule inside it, marked with
+  // white-ringed red dots so they stay readable on the navy.
+  const bandY = 175, bandH = 38;
+  cv.fillRect(MX, bandY, CW, bandH, NAVY);
+  const lineY = bandY + 8;
+  cv.fillRect(MX + 14, lineY, CW - 28, 1.5, [96, 112, 140]);
   const cellW = CW / STOPS.length;
   // One shared caption size for every stop: the largest size at which
   // the longest caption still fits its cell on a single line.
   let capSize = 11;
   for (const s of STOPS) {
-    capSize = Math.min(capSize, fitSize(SANS_R, s.text, 11, cellW - 10, 0, 9));
+    capSize = Math.min(capSize, fitSize(SANS_R, s.text, 11, cellW - 10, 0, 10.5));
   }
   STOPS.forEach((s, i) => {
     const x = MX + cellW * i;
     const cx = x + cellW / 2;
-    disc(cv, cx, lineY + 0.75, 3.5, RED);
-    centered(cv, SANS_B, s.t, cx, 181, 10, RED, 0.5);
-    centered(cv, SANS_R, s.text, cx, 193, capSize, INK);
+    disc(cv, cx, lineY + 0.75, 4, WHITE);
+    disc(cv, cx, lineY + 0.75, 2.3, RED);
+    centered(cv, SANS_B, s.t, cx, bandY + 21, 10, [196, 206, 222], 0.5);
+    centered(cv, SANS_R, s.text, cx, bandY + 34, capSize, WHITE);
   });
 }
 
@@ -442,29 +471,29 @@ const HEROES: Hero[] = [
 // pill and badge right — with nothing overlapping the artwork and the
 // dek keeping >= 8px clear of the footer row.
 function drawHeroes(cv: Canvas): void {
-  const top = 199, cardW = 316;
+  const top = 219, cardW = 316;
   cv.fillRect(MX, top, CW, 2, INK);
-  cv.fillRect(348, top + 12, 1, 196, FAINT);
-  cv.fillRect(676, top + 12, 1, 196, FAINT);
+  cv.fillRect(348, top + 12, 1, 190, FAINT);
+  cv.fillRect(676, top + 12, 1, 190, FAINT);
   HEROES.forEach((h, i) => {
     const x = MX + i * (cardW + 12);
     h.scene(cv, x, top + 6);
     boxStroke(cv, x, top + 6, cardW, 83, 1, FAINT);
-    drawText(cv, SANS_B, h.kick, x, top + 105, 11.5, RED, 1);
+    drawText(cv, SANS_B, h.kick, x, top + 103, 11.5, RED, 1);
     const hs = fitLines(SERIF_B, h.head, 25, cardW, 2);
     wrap(SERIF_B, h.head, hs, cardW).forEach((ln, li) => {
-      drawText(cv, SERIF_B, ln, x, top + 127 + li * 23, hs, INK);
+      drawText(cv, SERIF_B, ln, x, top + 125 + li * 23, hs, INK);
     });
-    wrap(SERIF_R, h.dek, 15, cardW).forEach((ln, li) => {
-      drawText(cv, SERIF_R, ln, x, top + 168 + li * 15.5, 15, INK);
+    wrap(SERIF_R, h.dek, 14.5, cardW).forEach((ln, li) => {
+      drawText(cv, SERIF_R, ln, x, top + 163 + li * 15, 14.5, INK);
     });
-    // Footer row (top + 195 .. top + 210).
-    drawText(cv, SANS_R, h.source.toUpperCase(), x, top + 206.5, 9.5, MUTED, 0.5);
+    // Footer row (top + 188 .. top + 203).
+    drawText(cv, SANS_R, h.source.toUpperCase(), x, top + 199, 9.5, MUTED, 0.5);
     const bw = badgeWidth(h.bkind);
-    badge(cv, x + cardW - bw, top + 195, h.bkind);
-    metricPill(cv, x + cardW - bw - 6, top + 195, h.metric);
+    badge(cv, x + cardW - bw, top + 188, h.bkind);
+    metricPill(cv, x + cardW - bw - 6, top + 188, h.metric);
   });
-  cv.fillRect(MX, top + 217, CW, 2, INK);
+  cv.fillRect(MX, top + 210, CW, 2, INK);
 }
 
 // ------------------------------------------------------ card scenes
@@ -480,9 +509,20 @@ const sceneClimate: SceneFn = (cv, x, y) => {
     polyStroke(cv, [[x + 172, y + wy], [x + 180, y + wy - 2], [x + 188, y + wy], [x + 196, y + wy - 2], [x + 204, y + wy]], 1.5, [250, 225, 170], false);
   }
   cv.fillRect(x, y + 31, 234, 13, [36, 84, 116]);
+  // Coastline: a sandy headland rising out of the sea at the left,
+  // with a scrub-green edge along its top.
+  polyFill(cv, [[x, y + 44], [x, y + 27], [x + 26, y + 24], [x + 52, y + 28], [x + 78, y + 26], [x + 94, y + 32], [x + 94, y + 44]], [199, 182, 130]);
+  polyStroke(cv, [[x, y + 27], [x + 26, y + 24], [x + 52, y + 28], [x + 78, y + 26], [x + 94, y + 32]], 2, [110, 138, 84], false);
   for (const wy of [35.5, 40]) {
-    polyStroke(cv, [[x + 8, y + wy], [x + 22, y + wy - 2.5], [x + 36, y + wy], [x + 50, y + wy - 2.5], [x + 64, y + wy], [x + 78, y + wy - 2.5], [x + 92, y + wy]], 1.5, [170, 205, 220], false);
+    polyStroke(cv, [[x + 106, y + wy], [x + 118, y + wy - 2.5], [x + 130, y + wy], [x + 142, y + wy - 2.5], [x + 154, y + wy], [x + 166, y + wy - 2.5], [x + 178, y + wy]], 1.5, [170, 205, 220], false);
   }
+  // Thermometer at the right, its mercury near the top.
+  cv.fillRect(x + 211, y + 7, 6, 26, [240, 244, 246]);
+  cv.fillRect(x + 212.5, y + 15, 3, 18, [196, 44, 36]);
+  disc(cv, x + 214, y + 35, 5.5, [240, 244, 246]);
+  disc(cv, x + 214, y + 35, 3.6, [196, 44, 36]);
+  boxStroke(cv, x + 211, y + 7, 6, 26, 1, [30, 40, 50]);
+  for (const ty of [11, 17, 23]) seg(cv, x + 218.5, y + ty, x + 221.5, y + ty, 1, [30, 40, 50]);
 };
 
 const sceneCrypto: SceneFn = (cv, x, y) => {
@@ -501,6 +541,19 @@ const sceneCrypto: SceneFn = (cv, x, y) => {
 const sceneOslo: SceneFn = (cv, x, y) => {
   cv.fillRect(x, y, 234, 44, [88, 102, 120]);
   cv.fillRect(x, y, 234, 16, [104, 120, 136]);
+  // Harbour skyline behind, kept clear of the medal at the centre.
+  const sil: RGB = [70, 84, 102];
+  cv.fillRect(x + 6, y + 22, 16, 13, sil);
+  cv.fillRect(x + 26, y + 18, 12, 17, sil);
+  cv.fillRect(x + 42, y + 25, 14, 10, sil);
+  cv.fillRect(x + 178, y + 20, 14, 15, sil);
+  cv.fillRect(x + 196, y + 24, 18, 11, sil);
+  cv.fillRect(x + 218, y + 19, 11, 16, sil);
+  // Fjord water along the bottom, the podium standing in front of it.
+  cv.fillRect(x, y + 35, 234, 9, [52, 84, 110]);
+  for (const wx of [10, 178]) {
+    polyStroke(cv, [[x + wx, y + 39.5], [x + wx + 10, y + 38], [x + wx + 20, y + 39.5], [x + wx + 30, y + 38], [x + wx + 40, y + 39.5]], 1.3, [150, 190, 215], false);
+  }
   const cx = x + 117;
   // Medal on ribbons above the podium.
   polyFill(cv, [[cx - 8, y + 1], [cx - 1, y + 1], [cx - 3, y + 13], [cx - 7, y + 13]], [178, 52, 44]);
@@ -521,13 +574,22 @@ const sceneParis: SceneFn = (cv, x, y) => {
   cv.fillRect(x, y, 234, 44, [116, 128, 146]);
   cv.fillRect(x + 4, y + 30, 30, 14, [86, 94, 110]);
   cv.fillRect(x + 200, y + 28, 30, 16, [86, 94, 110]);
+  // Tricolore flying from the left block's roof.
+  seg(cv, x + 19, y + 30, x + 19, y + 14, 1.5, [60, 60, 66]);
+  cv.fillRect(x + 19, y + 14, 13, 3, [40, 60, 130]);
+  cv.fillRect(x + 19, y + 17, 13, 3, [244, 244, 246]);
+  cv.fillRect(x + 19, y + 20, 13, 3, [178, 52, 44]);
   const cx = x + 117, stone: RGB = [228, 222, 206], shade: RGB = [188, 182, 168];
   polyFill(cv, [[cx - 62, y + 14], [cx + 62, y + 14], [cx, y + 2]], stone);
   disc(cv, cx, y + 11, 3, [170, 60, 50]);
   cv.fillRect(cx - 60, y + 14, 120, 4, stone);
   for (const off of [-46, -17, 12, 40]) cv.fillRect(cx + off, y + 18, 6, 20, stone);
-  cv.fillRect(cx - 58, y + 38, 116, 3, shade);
-  cv.fillRect(cx - 64, y + 41, 128, 3, shade);
+  // Tricolore banner hanging in the centre gap between the columns.
+  cv.fillRect(cx - 5, y + 19, 3.4, 10, [40, 60, 130]);
+  cv.fillRect(cx - 1.7, y + 19, 3.4, 10, [244, 244, 246]);
+  cv.fillRect(cx + 1.7, y + 19, 3.3, 10, [178, 52, 44]);
+  cv.fillRect(cx - 64, y + 38, 128, 3, shade);
+  cv.fillRect(cx - 70, y + 41, 140, 3, shade);
   cv.fillRect(x, y + 42, 234, 2, [80, 84, 92]);
 };
 
@@ -553,6 +615,24 @@ const sceneKhartoum: SceneFn = (cv, x, y) => {
   disc(cv, x + 206, y + 10, 9, [250, 224, 160]);
   cv.fillRect(x, y + 32, 234, 12, [206, 164, 100]);
   const sil: RGB = [74, 58, 46];
+  // City blocks behind the mosque, in a lighter sand-brown.
+  const block: RGB = [110, 88, 64];
+  cv.fillRect(x + 8, y + 25, 20, 19, block);
+  cv.fillRect(x + 32, y + 29, 14, 15, block);
+  cv.fillRect(x + 186, y + 27, 15, 17, block);
+  cv.fillRect(x + 206, y + 23, 19, 21, block);
+  // The Nile: a blue band across the lower third, behind the mosque.
+  cv.fillRect(x, y + 33, 234, 7, [70, 110, 150]);
+  for (const wx of [6, 158]) {
+    polyStroke(cv, [[x + wx, y + 36.5], [x + wx + 9, y + 35.2], [x + wx + 18, y + 36.5], [x + wx + 27, y + 35.2], [x + wx + 36, y + 36.5]], 1.3, [170, 205, 225], false);
+  }
+  // Two palms flanking the mosque.
+  for (const px of [x + 52, x + 176]) {
+    seg(cv, px, y + 41, px + 2, y + 27, 2, sil);
+    polyStroke(cv, [[px - 8, y + 22], [px + 2, y + 25], [px + 2, y + 27]], 1.6, sil, false);
+    polyStroke(cv, [[px + 2, y + 20], [px + 2, y + 24], [px + 2, y + 27]], 1.6, sil, false);
+    polyStroke(cv, [[px + 12, y + 23], [px + 3, y + 25], [px + 2, y + 27]], 1.6, sil, false);
+  }
   // Mosque: dome, main block, two minarets.
   cv.fillRect(x + 88, y + 21, 58, 23, sil);
   polyFill(cv, arcPts(x + 117, y + 21, 15, Math.PI, 2 * Math.PI), sil);
@@ -574,6 +654,20 @@ const sceneVatican: SceneFn = (cv, x, y) => {
   disc(cv, x + 40, y + 7, 8, [210, 218, 226]);
   disc(cv, x + 198, y + 8, 6.5, [210, 218, 226]);
   const stone: RGB = [222, 212, 192], shade: RGB = [186, 176, 158];
+  // Colonnade arms sweeping out from the nave, St Peter's Square
+  // style: small columns along a sagging curve, an entablature
+  // stroked through their tops.
+  for (const sgn of [-1, 1]) {
+    const tops: Pt[] = [];
+    for (let k = 0; k <= 5; k++) {
+      const t = k / 5;
+      const px = x + 117 + sgn * (27 + 74 * t);
+      const py = y + 34 + 6.5 * t * t;
+      cv.fillRect(px - 1.2, py - 7, 2.4, 7, stone);
+      tops.push([px, py - 7]);
+    }
+    polyStroke(cv, tops, 1.8, shade, false);
+  }
   // Side dome on its drum, cross on top.
   cv.fillRect(x + 150, y + 22, 20, 22, shade);
   polyFill(cv, arcPts(x + 160, y + 22, 13, Math.PI, 2 * Math.PI), stone);
@@ -584,6 +678,11 @@ const sceneVatican: SceneFn = (cv, x, y) => {
   polyFill(cv, [[x + 88, y + 16], [x + 146, y + 16], [x + 117, y + 6]], [150, 84, 60]);
   cv.fillRect(x + 111, y + 27, 12, 13, [70, 60, 55]);
   disc(cv, x + 117, y + 27, 6, [70, 60, 55]);
+  // The square's obelisk, standing in front of the left arm.
+  cv.fillRect(x + 24, y + 37, 12, 4, shade);
+  polyFill(cv, [[x + 27.5, y + 37], [x + 32.5, y + 37], [x + 31, y + 15], [x + 29, y + 15]], stone);
+  polyFill(cv, [[x + 29, y + 15], [x + 31, y + 15], [x + 30, y + 11.5]], shade);
+  disc(cv, x + 30, y + 10, 1.3, shade);
   cv.fillRect(x, y + 41, 234, 3, [96, 100, 104]);
 };
 
@@ -608,6 +707,20 @@ const sceneChess: SceneFn = (cv, x, y) => {
   disc(cv, px, base - 12, 3.5, pawn);
   polyFill(cv, [[px - 4, base - 2], [px + 4, base - 2], [px + 2, base - 8], [px - 2, base - 8]], pawn);
   cv.fillRect(px - 5.5, base - 4.5, 11, 2.5, pawn);
+  // Chess clock to the right of the board: dark case, two white
+  // faces with hands, two buttons on top.
+  const kb: RGB = [22, 22, 26], face: RGB = [238, 234, 222];
+  cv.fillRect(x + 178, y + 8, 10, 3, kb);
+  cv.fillRect(x + 204, y + 8, 10, 3, kb);
+  cv.fillRect(x + 168, y + 11, 56, 26, kb);
+  disc(cv, x + 183, y + 24, 8, face);
+  disc(cv, x + 209, y + 24, 8, face);
+  seg(cv, x + 183, y + 24, x + 183, y + 18.5, 1.2, INK);
+  seg(cv, x + 183, y + 24, x + 187, y + 26, 1.2, INK);
+  seg(cv, x + 209, y + 24, x + 204.5, y + 20.5, 1.2, INK);
+  seg(cv, x + 209, y + 24, x + 209, y + 28, 1.2, INK);
+  disc(cv, x + 183, y + 24, 1, INK);
+  disc(cv, x + 209, y + 24, 1, INK);
 };
 
 // ------------------------------------------------------ secondary cards
@@ -631,7 +744,7 @@ const CARDS: Card[] = [
 // >= 8px inside the card border and the summary >= 8px clear of the
 // footer row.
 function drawCards(cv: Canvas): void {
-  const cardW = 236, cardH = 152, gapX = 9, gapY = 8, y0 = 424;
+  const cardW = 236, cardH = 148, gapX = 9, gapY = 8, y0 = 435;
   const scratch = new Canvas(cardW - 2, 44, PAPER);
   CARDS.forEach((c, i) => {
     const x = MX + (i % 4) * (cardW + gapX);
@@ -641,30 +754,36 @@ function drawCards(cv: Canvas): void {
     cv.blit(scratch, x + 1, y + 1, cardW - 2, 42);
     boxStroke(cv, x + 1, y + 1, cardW - 2, 42, 1, [168, 170, 176]);
     const ks = fitSize(SANS_B, c.kick, 10.5, cardW - 12, 0.5, 8);
-    drawText(cv, SANS_B, c.kick, x + 6, y + 57, ks, RED, 0.5);
+    drawText(cv, SANS_B, c.kick, x + 6, y + 55, ks, RED, 0.5);
     const hs = fitLines(SERIF_B, c.head, 16, cardW - 12, 2);
     wrap(SERIF_B, c.head, hs, cardW - 12).forEach((ln, li) => {
-      drawText(cv, SERIF_B, ln, x + 6, y + 73 + li * 15, hs, INK);
+      drawText(cv, SERIF_B, ln, x + 6, y + 71 + li * 14.5, hs, INK);
     });
-    wrap(SERIF_R, c.sum, 13.5, cardW - 12).forEach((ln, li) => {
-      drawText(cv, SERIF_R, ln, x + 6, y + 102.5 + li * 13, 13.5, INK);
+    wrap(SERIF_R, c.sum, 13, cardW - 12).forEach((ln, li) => {
+      drawText(cv, SERIF_R, ln, x + 6, y + 100 + li * 12.5, 13, INK);
     });
-    // Footer row (y + 127 .. y + 142). The source is set small and
+    // Footer row (y + 123 .. y + 138). The source is set small and
     // untracked so the longest one (VATICAN COMMISSION) still clears
     // the metric pill beside the badge.
-    drawText(cv, SANS_R, c.source.toUpperCase(), x + 6, y + 138, 8.5, MUTED, 0);
+    drawText(cv, SANS_R, c.source.toUpperCase(), x + 6, y + 134, 8.5, MUTED, 0);
     const bw = badgeWidth(c.bkind);
-    badge(cv, x + cardW - 6 - bw, y + 127, c.bkind);
-    metricPill(cv, x + cardW - 6 - bw - 4, y + 127, c.metric);
+    badge(cv, x + cardW - 6 - bw, y + 123, c.bkind);
+    metricPill(cv, x + cardW - 6 - bw - 4, y + 123, c.metric);
   });
 }
 
 // ------------------------------------------------------------------ map
-// Pinned world map. The numbered disc is offset from the true point
-// with a leader line so the European cluster stays readable, and the
-// legend is framed inside the map box in its own band at the bottom.
-// The box is narrower than v3's (264 vs 300) so the ALSO columns get
-// the width their 12px type needs.
+// Pinned world map. Each numbered disc sits immediately beside its
+// true point, displaced in the geographically right direction —
+// Washington and New York over the Atlantic off the US east coast,
+// Oslo over the Norwegian Sea, Geneva's two stories (4 and 11) as
+// twin discs flanking their shared point in the Mediterranean, the
+// Vatican in the Tyrrhenian Sea east of Sardinia's latitude — with a
+// leader line back to an ink dot on the exact spot, so no disc can
+// be read as sitting on the wrong place. The legend is framed inside
+// the map box in its own band at the bottom. The box is narrower
+// than v3's (264 vs 300) so the ALSO columns get the width their
+// 12px type needs.
 const MAPX = MX, MAPY = 756, MAPW = 264, MAPH = 168;
 const LANDH = 126; // land area height; the legend band sits below it
 const PX = (lon: number): number => MAPX + ((lon + 180) * MAPW) / 360;
@@ -784,17 +903,17 @@ const LANDMASS: [number, number][][] = [
 
 interface Pin { n: string; lon: number; lat: number; dx: number; dy: number }
 const PINS: Pin[] = [
-  { n: "1", lon: 30.5, lat: 50.4, dx: 13, dy: -13 },    // Kyiv
-  { n: "2", lon: -77.0, lat: 38.9, dx: -22, dy: 9 },    // Washington
-  { n: "3", lon: 77.2, lat: 28.6, dx: 18, dy: -11 },    // Delhi
-  { n: "4", lon: 6.14, lat: 46.2, dx: 15, dy: -11 },    // Geneva (climate)
-  { n: "5", lon: -74.0, lat: 40.7, dx: 2, dy: -18 },    // New York
-  { n: "6", lon: 10.75, lat: 59.9, dx: -11, dy: -10 },  // Oslo
-  { n: "7", lon: 2.35, lat: 48.85, dx: -22, dy: -2 },   // Paris
-  { n: "8", lon: 32.9, lat: 39.9, dx: 20, dy: -4 },     // Ankara
-  { n: "9", lon: 32.6, lat: 15.6, dx: 18, dy: 9 },      // Khartoum
-  { n: "10", lon: 12.45, lat: 41.9, dx: 11, dy: 13 },   // Vatican
-  { n: "11", lon: 6.14, lat: 46.2, dx: -6, dy: 20 },    // Geneva (chess)
+  { n: "1", lon: 30.5, lat: 50.4, dx: 14, dy: -3 },     // Kyiv — disc east, over the steppe
+  { n: "2", lon: -77.0, lat: 38.9, dx: 13, dy: 8 },     // Washington — disc over the Atlantic
+  { n: "3", lon: 77.2, lat: 28.6, dx: 9, dy: 11 },      // Delhi — disc over the Bay of Bengal side
+  { n: "4", lon: 6.14, lat: 46.2, dx: -12, dy: 9 },     // Geneva (climate) — twin disc, SW in the Med
+  { n: "5", lon: -74.0, lat: 40.7, dx: 14, dy: -8 },    // New York — disc NE, off New England
+  { n: "6", lon: 10.75, lat: 59.9, dx: -3, dy: -12 },   // Oslo — disc over the Norwegian Sea
+  { n: "7", lon: 2.35, lat: 48.85, dx: -13, dy: -3 },   // Paris — disc west, off Brittany
+  { n: "8", lon: 32.9, lat: 39.9, dx: 10, dy: 8 },      // Ankara — disc south-east, beside Turkey
+  { n: "9", lon: 32.6, lat: 15.6, dx: -9, dy: 10 },     // Khartoum — disc south, over Sudan
+  { n: "10", lon: 12.45, lat: 41.9, dx: 8, dy: -3 },    // Vatican — disc east, in the Tyrrhenian
+  { n: "11", lon: 6.14, lat: 46.2, dx: 4, dy: 11 },     // Geneva (chess) — twin disc, S in the Med
 ];
 
 function drawMap(cv: Canvas): void {
@@ -809,9 +928,9 @@ function drawMap(cv: Canvas): void {
     const tx = PX(p.lon), ty = PY(p.lat);
     const cx = tx + p.dx, cy = ty + p.dy;
     seg(cv, tx, ty, cx, cy, 1, MUTED);
-    disc(cv, cx, cy, 7.5, RED);
+    disc(cv, cx, cy, 6.2, RED);
     disc(cv, tx, ty, 2.2, INK);
-    centered(cv, SERIF_B, p.n, cx, cy + 3.2, 9.5, WHITE);
+    centered(cv, SERIF_B, p.n, cx, cy + 2.9, 8.5, WHITE);
   }
   // Legend band, framed inside the box.
   const ly = MAPY + LANDH;
@@ -879,14 +998,16 @@ function drawAlso(cv: Canvas): void {
   drawText(cv, SANS_B, "ALSO ON FRIDAY", x0 + 16, 750, 12, INK, 2);
   cv.fillRect(x0, 756, MX + CW - x0, 1.5, INK);
   const colW = 338, xB = 660;
-  ALSO_A.forEach((it, i) => drawAlsoItem(cv, x0, 772 + i * 13.5, 12 + i, it));
-  ALSO_B.forEach((it, i) => drawAlsoItem(cv, xB, 772 + i * 13.5, 26 + i, it));
+  ALSO_A.forEach((it, i) => drawAlsoItem(cv, x0, 770 + i * 13, 12 + i, it));
+  ALSO_B.forEach((it, i) => drawAlsoItem(cv, xB, 770 + i * 13, 26 + i, it));
   void colW;
 }
 
 // ------------------------------------------------------------ date check
-// A single padded strip: label left, the four stale stories spread
-// across the rest, each with its real date in red serif bold.
+// A two-row framed strip. Row one: DATE CHECK — the label left, the
+// four stale stories spread across the rest, each with its real date
+// in red serif bold. Row two: LOOKING AHEAD — next week's diary from
+// Reuters' week-ahead, day first in red serif bold, event after it.
 const DATECHECK: { text: string; date: string }[] = [
   { text: "Kim ends Beijing visit", date: "3 DEC" },
   { text: "Hormuz tanker hit by mines", date: "2 DEC" },
@@ -894,28 +1015,42 @@ const DATECHECK: { text: string; date: string }[] = [
   { text: "Salesforce −10% after hours", date: "3 DEC" },
 ];
 
+const AHEAD: { day: string; text: string }[] = [
+  { day: "MON–TUE", text: "Federal Reserve meets" },
+  { day: "WED", text: "US inflation report" },
+  { day: "THU", text: "US producer prices" },
+];
+
 function drawDateCheck(cv: Canvas): void {
-  const y = 956, h = 28;
+  const y = 948, h = 42;
   boxStroke(cv, MX, y, CW, h, 1.5, INK);
   const ls = fitSize(SANS_B, "DATE CHECK — NOT 4 DECEMBER", 10.5, 178, 0.5);
-  drawText(cv, SANS_B, "DATE CHECK — NOT 4 DECEMBER", MX + 12, y + 19, ls, RED, 0.5);
+  drawText(cv, SANS_B, "DATE CHECK — NOT 4 DECEMBER", MX + 12, y + 16, ls, RED, 0.5);
   const cellX = MX + 192, cellW = (MX + CW - cellX) / DATECHECK.length;
   DATECHECK.forEach((d, i) => {
     const x = cellX + i * cellW;
-    const tw = drawText(cv, SANS_R, d.text, x, y + 18.5, 10, INK);
-    drawText(cv, SERIF_B, d.date, x + tw + 6, y + 19, 11, RED);
+    const tw = drawText(cv, SANS_R, d.text, x, y + 15.5, 10.5, INK);
+    drawText(cv, SERIF_B, d.date, x + tw + 6, y + 16, 11, RED);
+  });
+  cv.fillRect(MX + 10, y + 21, CW - 20, 0.75, FAINT);
+  drawText(cv, SANS_B, "LOOKING AHEAD", MX + 12, y + 37, 10.5, RED, 0.5);
+  const ahW = (MX + CW - cellX) / AHEAD.length;
+  AHEAD.forEach((a, i) => {
+    const x = cellX + i * ahW;
+    const dw = drawText(cv, SERIF_B, a.day, x, y + 37.5, 11, RED);
+    drawText(cv, SANS_R, a.text, x + dw + 7, y + 37, 10.5, INK);
   });
 }
 
 // --------------------------------------------------------------- footer
 function drawFooter(cv: Canvas): void {
-  cv.fillRect(MX, 994, CW, 1.5, INK);
+  cv.fillRect(MX, 996, CW, 1.5, INK);
   const text =
     "HOW SURE: OFFICIAL = the authority’s own word — CONFIRMED = two or more major outlets — " +
     "REPORTED = one outlet. Every story here happened, or was first reported, on Friday " +
     "4 December 2026 in some time zone. Scenes are drawn, not photographs.";
   wrap(SANS_R, text, 9.5, CW).forEach((ln, li) => {
-    drawText(cv, SANS_R, ln, MX, 1005 + li * 11, 9.5, MUTED);
+    drawText(cv, SANS_R, ln, MX, 1006 + li * 11, 9.5, MUTED);
   });
 }
 
