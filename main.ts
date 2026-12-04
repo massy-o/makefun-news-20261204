@@ -280,11 +280,22 @@ function drawKpiRow(cv: Canvas): void {
     pen += nw + 8;
     drawText(cv, SANS_B, label, pen, y + 17.5, 10.5, INK, 1);
   });
-  rightAligned(
-    cv, SANS_R,
-    "STORIES BY REGION — EUROPE 7 — ASIA 12 — AMERICAS 13 — MIDDLE EAST 3 — AFRICA 2 — WORLD 1",
-    MX + CW, 157, 10.5, MUTED, 0.5,
-  );
+  // Region line spread across the full width, space-between, an em
+  // dash centred in each gap — v5's single right-aligned line left
+  // the left ~40% of the row blank.
+  const segs = ["STORIES BY REGION", "EUROPE 7", "ASIA 12", "AMERICAS 13", "MIDDLE EAST 3", "AFRICA 2", "WORLD 1"];
+  const segW = segs.map((s) => textWidth(SANS_R, s, 10.5, 0.5));
+  const segGap = (CW - segW.reduce((a, b) => a + b, 0)) / (segs.length - 1);
+  const dashW = textWidth(SANS_R, "—", 10.5, 0.5);
+  let sx = MX;
+  segs.forEach((s, i) => {
+    drawText(cv, SANS_R, s, sx, 157, 10.5, MUTED, 0.5);
+    sx += segW[i];
+    if (i < segs.length - 1) {
+      drawText(cv, SANS_R, "—", sx + (segGap - dashW) / 2, 157, 10.5, MUTED, 0.5);
+      sx += segGap;
+    }
+  });
 }
 
 // ------------------------------------------------------------- timeline
@@ -293,7 +304,7 @@ const STOPS: { t: string; text: string }[] = [
   { t: "MORNING", text: "Delhi passes quota package" },
   { t: "MIDDAY", text: "Oslo drops Nobel chief" },
   { t: "AFTERNOON", text: "Senate grills Nvidia chief" },
-  { t: "EVENING", text: "El Niño warning lands" },
+  { t: "EVENING", text: "El Niño alert lands" },
   { t: "TONIGHT", text: "Chess Game 8 in Geneva" },
 ];
 
@@ -446,7 +457,7 @@ const HEROES: Hero[] = [
   {
     kick: "1 — KYIV — WAR",
     head: "Russia strikes Kyiv for a third day",
-    dek: "A missile hit a shopping mall, killing four; attacks killed two dozen civilians.",
+    dek: "A missile hit a shopping mall, killing four; two dozen civilians died in attacks across the city.",
     source: "Reuters", bkind: "CONFIRMED", metric: "4 KILLED",
     scene: sceneKyiv,
   },
@@ -732,7 +743,7 @@ const CARDS: Card[] = [
   { kick: "4 — GENEVA — CLIMATE", scene: sceneClimate, head: "Super El Niño to peak within weeks", sum: "Peaks Dec–Jan; among the strongest El Niños since 1950.", source: "WMO", bkind: "OFFICIAL", metric: "PEAK DEC–JAN" },
   { kick: "5 — NEW YORK — MARKETS", scene: sceneCrypto, head: "Crypto falls under $2 trillion", sum: "Bitcoin slid 14% in a day on Big Tech’s encryption alarm.", source: "Reuters", bkind: "CONFIRMED", metric: "−14%" },
   { kick: "6 — OSLO — POLITICS", scene: sceneOslo, head: "Nobel Peace chief denied a second term", sum: "Ruling party drops Jørgen Watne Frydnes as chief.", source: "Reuters", bkind: "REPORTED", metric: "2ND TERM: NO" },
-  { kick: "7 — PARIS — JUSTICE", scene: sceneParis, head: "Assad aide faces French judges", sum: "Assad’s ex-aide to French judges over Ghouta attack.", source: "AFP", bkind: "REPORTED", metric: "2013 GHOUTA" },
+  { kick: "7 — PARIS — JUSTICE", scene: sceneParis, head: "Assad aide faces French judges", sum: "The former aide is questioned over the 2013 Ghouta chemical attack.", source: "AFP", bkind: "REPORTED", metric: "2013 GHOUTA" },
   { kick: "8 — ANKARA — DISASTER", scene: sceneAnkara, head: "M5.5 quake shakes central Turkey", sum: "Magnitude 5.5 earthquake struck Çorum province.", source: "AFAD", bkind: "OFFICIAL", metric: "M5.5" },
   { kick: "9 — KHARTOUM — DIPLOMACY", scene: sceneKhartoum, head: "UAE walks out of Sudan Quad", sum: "Abu Dhabi quits the Sudan peace group, citing differences.", source: "Reuters", bkind: "REPORTED", metric: "QUAD EXIT" },
   { kick: "10 — VATICAN — CHURCH", scene: sceneVatican, head: "Report finds abuse of nuns, friars", sum: "Many nuns, friars suffered abuse by superiors — report.", source: "Vatican commission", bkind: "OFFICIAL", metric: "WORLDWIDE" },
@@ -776,9 +787,12 @@ function drawCards(cv: Canvas): void {
 // Pinned world map. Each numbered disc sits immediately beside its
 // true point, displaced in the geographically right direction —
 // Washington and New York over the Atlantic off the US east coast,
-// Oslo over the Norwegian Sea, Geneva's two stories (4 and 11) as
-// twin discs flanking their shared point in the Mediterranean, the
-// Vatican in the Tyrrhenian Sea east of Sardinia's latitude — with a
+// Oslo over the Norwegian Sea, Geneva's two stories (4 and 11)
+// fanned tight around their shared point — 4 to the north-east over
+// the Alpine foothills, 11 to the south-west off the French coast —
+// and the Vatican's disc just south-east of Rome, all three on short
+// leaders so none reads as sitting on the wrong place (v5's floated
+// over Biscay and Central Europe) — with a
 // leader line back to an ink dot on the exact spot, so no disc can
 // be read as sitting on the wrong place. The legend is framed inside
 // the map box in its own band at the bottom. The box is narrower
@@ -906,14 +920,14 @@ const PINS: Pin[] = [
   { n: "1", lon: 30.5, lat: 50.4, dx: 14, dy: -3 },     // Kyiv — disc east, over the steppe
   { n: "2", lon: -77.0, lat: 38.9, dx: 13, dy: 8 },     // Washington — disc over the Atlantic
   { n: "3", lon: 77.2, lat: 28.6, dx: 9, dy: 11 },      // Delhi — disc over the Bay of Bengal side
-  { n: "4", lon: 6.14, lat: 46.2, dx: -12, dy: 9 },     // Geneva (climate) — twin disc, SW in the Med
+  { n: "4", lon: 6.14, lat: 46.2, dx: 8, dy: -6 },      // Geneva (climate) — twin disc, NE over the Alpine foothills
   { n: "5", lon: -74.0, lat: 40.7, dx: 14, dy: -8 },    // New York — disc NE, off New England
   { n: "6", lon: 10.75, lat: 59.9, dx: -3, dy: -12 },   // Oslo — disc over the Norwegian Sea
   { n: "7", lon: 2.35, lat: 48.85, dx: -13, dy: -3 },   // Paris — disc west, off Brittany
   { n: "8", lon: 32.9, lat: 39.9, dx: 10, dy: 8 },      // Ankara — disc south-east, beside Turkey
   { n: "9", lon: 32.6, lat: 15.6, dx: -9, dy: 10 },     // Khartoum — disc south, over Sudan
-  { n: "10", lon: 12.45, lat: 41.9, dx: 8, dy: -3 },    // Vatican — disc east, in the Tyrrhenian
-  { n: "11", lon: 6.14, lat: 46.2, dx: 4, dy: 11 },     // Geneva (chess) — twin disc, S in the Med
+  { n: "10", lon: 12.45, lat: 41.9, dx: 6, dy: 5 },     // Vatican — disc just SE of Rome, toward the coast
+  { n: "11", lon: 6.14, lat: 46.2, dx: -8, dy: 8 },     // Geneva (chess) — twin disc, SW off the French coast
 ];
 
 function drawMap(cv: Canvas): void {
@@ -959,7 +973,7 @@ const ALSO_A: AlsoItem[] = [
   { dl: "MUMBAI", text: "Bhagat Flipkart CEO, Feb 2027", src: "Walmart" },
   { dl: "NEW DELHI", text: "Narang confirmed as IOA chief", src: "PTI" },
   { dl: "LADAKH", text: "First polls for eight Hill Councils", src: "officials" },
-  { dl: "KATHMANDU", text: "3915 flood missing ruled dead", src: "authority" },
+  { dl: "KATHMANDU", text: "3,915 flood missing ruled dead", src: "authority" },
   { dl: "NAGPUR", text: "Four tigers dead; poisoning feared", src: "officials" },
   { dl: "DHAKA", text: "ADB okays $350M education package", src: "ADB" },
   { dl: "STOCKHOLM", text: "Sweden signals deeper India ties", src: "govt" },
@@ -1034,11 +1048,17 @@ function drawDateCheck(cv: Canvas): void {
   });
   cv.fillRect(MX + 10, y + 21, CW - 20, 0.75, FAINT);
   drawText(cv, SANS_B, "LOOKING AHEAD", MX + 12, y + 37, 10.5, RED, 0.5);
-  const ahW = (MX + CW - cellX) / AHEAD.length;
+  // Space-between across the strip's inner width (label inset to
+  // label inset), so the last item ends at the right edge instead of
+  // leaving the rightmost ~15% of the row blank (v5).
+  const ahEnd = MX + CW - 12;
+  const ahW = AHEAD.map((a) => textWidth(SERIF_B, a.day, 11) + 7 + textWidth(SANS_R, a.text, 10.5));
+  const ahGap = (ahEnd - cellX - ahW.reduce((p, q) => p + q, 0)) / (AHEAD.length - 1);
+  let ax = cellX;
   AHEAD.forEach((a, i) => {
-    const x = cellX + i * ahW;
-    const dw = drawText(cv, SERIF_B, a.day, x, y + 37.5, 11, RED);
-    drawText(cv, SANS_R, a.text, x + dw + 7, y + 37, 10.5, INK);
+    const dw = drawText(cv, SERIF_B, a.day, ax, y + 37.5, 11, RED);
+    drawText(cv, SANS_R, a.text, ax + dw + 7, y + 37, 10.5, INK);
+    ax += ahW[i] + ahGap;
   });
 }
 
